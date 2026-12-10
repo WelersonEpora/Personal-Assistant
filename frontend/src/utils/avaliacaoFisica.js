@@ -3,6 +3,8 @@
 // backend em backend/src/services/avaliacao-fisica/esquemas.js - manter em
 // sincronia. Os métodos espelham backend/src/services/avaliacao-fisica/metodos.js.
 
+import { IDADE_MINIMA } from './protocolosGordura.js'
+
 // "YYYY-MM-DD" -> "DD/MM/AAAA" (sem depender de fuso).
 export function formatarDataAvaliacao(iso) {
   if (!iso) return ''
@@ -90,6 +92,58 @@ export function filtrarPorPeriodo(avaliacoes, chave) {
   corte.setFullYear(corte.getFullYear() - periodo.anos)
   const corteISO = corte.toISOString().slice(0, 10)
   return avaliacoes.filter((a) => String(a.data).slice(0, 10) >= corteISO)
+}
+
+// Número digitado no formulário de avaliação física. Aceita vírgula decimal:
+// no celular em pt-BR o teclado oferece "," e o <input type=number> do Chrome
+// Android tratava "15,3" como inválido e devolvia vazio - a medida sumia do
+// payload sem aviso. '' / null -> null (campo em branco); texto que não é
+// número -> NaN (o formulário bloqueia o salvar).
+export function numeroDigitado(v) {
+  if (v === null || v === undefined) return null
+  if (typeof v === 'number') return Number.isFinite(v) ? v : NaN
+  const s = String(v).replace(/\s/g, '')
+  if (!s) return null
+  const normal = s.replace(',', '.')
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(normal)) return NaN
+  return Number(normal)
+}
+
+// Pollock 7 como protocolo padrão de uma avaliação nova só quando a idade
+// permite (ou ainda é desconhecida - o aviso de cadastro incompleto cuida).
+export function pollockPadraoAplica(idade) {
+  return idade === null || idade === undefined || idade >= IDADE_MINIMA
+}
+
+// O que impede salvar o formulário - nada de medida descartada em silêncio:
+// valor que não é número, protocolo digitado sem valor e Pollock 7 para quem
+// tem menos de 17 anos (o backend ignoraria o pedido de cálculo).
+// `multi`: { percentual_gordura: [{ metodo, valor, calcular }], vo2max: [...] }.
+export function problemasDasMedidas({ valores = {}, multi = {}, idade = null, rotuloMetrica = (c) => c } = {}) {
+  const problemas = []
+  for (const [codigo, v] of Object.entries(valores)) {
+    const n = numeroDigitado(v)
+    if (n !== null && !(n > 0)) {
+      problemas.push(`${rotuloMetrica(codigo)}: "${String(v).trim()}" não é um valor válido (use número maior que zero).`)
+    }
+  }
+  for (const [codigo, linhas] of Object.entries(multi)) {
+    for (const linha of linhas || []) {
+      const nome = `${rotuloMetrica(codigo)} (${rotuloMetodo(linha.metodo)})`
+      if (linha.calcular) {
+        if (codigo === 'percentual_gordura' && idade !== null && idade !== undefined && idade < IDADE_MINIMA) {
+          problemas.push(
+            `O ${rotuloMetodo(linha.metodo)} só vale a partir de ${IDADE_MINIMA} anos - escolha outro protocolo e informe o valor, ou remova.`
+          )
+        }
+        continue
+      }
+      const n = numeroDigitado(linha.valor)
+      if (n === null) problemas.push(`Informe o valor de ${nome} ou remova o protocolo.`)
+      else if (!(n > 0)) problemas.push(`${nome}: "${String(linha.valor).trim()}" não é um valor válido (use número maior que zero).`)
+    }
+  }
+  return problemas
 }
 
 // Idade (anos) numa data de referência (default: hoje).

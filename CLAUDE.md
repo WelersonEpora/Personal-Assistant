@@ -720,7 +720,7 @@ MVP completo e verificado de ponta a ponta:
   calculado, explicações) fica **recolhida** em "Todas as medidas (N)" —
   abre ao tocar num indicador do retrato ou num selo do card fechado, sozinha
   quando não há retrato, e a escolha de deixar aberta fica no `localStorage`.
-  168 testes automatizados (`node --test` + `fake-indexeddb`; +
+  173 testes automatizados (`node --test` + `fake-indexeddb`; +
   `echarts-option-builder.test.js`, `echarts-bar-option-builder.test.js`,
   `periodos.test.js`, `avaliacaoFisica.test.js`, `gravacaoVoz.test.js`,
   `avaliacaoMensalCompartilhada.test.js`, `registroStatus.test.js`,

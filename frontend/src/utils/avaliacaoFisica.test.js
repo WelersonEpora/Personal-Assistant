@@ -1,6 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { propostaParaRascunho, confiancasDaProposta, DERIVADAS } from './avaliacaoFisica.js'
+import {
+  propostaParaRascunho,
+  confiancasDaProposta,
+  DERIVADAS,
+  numeroDigitado,
+  pollockPadraoAplica,
+  problemasDasMedidas
+} from './avaliacaoFisica.js'
 
 // docs/adr/0018 - a proposta da IA vira o rascunho que o formulário de
 // avaliação física hidrata na tela de revisão.
@@ -77,4 +84,62 @@ test('confiancasDaProposta: mapeia confiança/trecho por metrica_codigo', () => 
 test('confiancasDaProposta: ignora medida sem metrica_codigo/confianca; payload vazio devolve mapa vazio', () => {
   assert.deepEqual(confiancasDaProposta(), {})
   assert.deepEqual(confiancasDaProposta({ medidas: [{ valor: 10 }, { metrica_codigo: 'altura', valor: 178 }] }), {})
+})
+
+// Número digitado no celular: vírgula decimal não pode sumir (caso do campo
+// <input type=number> do Chrome Android, que devolvia vazio para "15,3").
+test('numeroDigitado: aceita vírgula e ponto; vazio é null; texto inválido é NaN', () => {
+  assert.equal(numeroDigitado('15,3'), 15.3)
+  assert.equal(numeroDigitado('15.3'), 15.3)
+  assert.equal(numeroDigitado(' 60,1 '), 60.1)
+  assert.equal(numeroDigitado('13'), 13)
+  assert.equal(numeroDigitado(',5'), 0.5)
+  assert.equal(numeroDigitado(72.5), 72.5)
+  assert.equal(numeroDigitado(''), null)
+  assert.equal(numeroDigitado(null), null)
+  assert.equal(numeroDigitado(undefined), null)
+  assert.ok(Number.isNaN(numeroDigitado('abc')))
+  assert.ok(Number.isNaN(numeroDigitado('1,2,3')))
+  assert.ok(Number.isNaN(numeroDigitado('-5')))
+})
+
+test('pollockPadraoAplica: só a partir de 17 anos (idade desconhecida não bloqueia)', () => {
+  assert.equal(pollockPadraoAplica(14), false)
+  assert.equal(pollockPadraoAplica(16), false)
+  assert.equal(pollockPadraoAplica(17), true)
+  assert.equal(pollockPadraoAplica(40), true)
+  assert.equal(pollockPadraoAplica(null), true)
+})
+
+test('problemasDasMedidas: protocolo digitado sem valor não some em silêncio', () => {
+  const p = problemasDasMedidas({
+    multi: { percentual_gordura: [{ metodo: 'slaughter', valor: '', principal: true }], vo2max: [] }
+  })
+  assert.equal(p.length, 1)
+  assert.match(p[0], /Informe o valor/)
+  assert.match(p[0], /Slaughter/)
+})
+
+test('problemasDasMedidas: vírgula é válida; texto e zero não', () => {
+  assert.deepEqual(
+    problemasDasMedidas({
+      valores: { peso: '60,1', altura: '' },
+      multi: { percentual_gordura: [{ metodo: 'slaughter', valor: '15,3' }] }
+    }),
+    []
+  )
+  const p = problemasDasMedidas({ valores: { peso: 'sessenta', altura: '0' }, rotuloMetrica: (c) => c.toUpperCase() })
+  assert.equal(p.length, 2)
+  assert.match(p[0], /^PESO/)
+  assert.match(p[1], /^ALTURA/)
+})
+
+test('problemasDasMedidas: Pollock 7 calculado para menor de 17 bloqueia; para adulto, não', () => {
+  const multi = { percentual_gordura: [{ metodo: 'pollock_7', valor: '', calcular: true }] }
+  const menor = problemasDasMedidas({ multi, idade: 14 })
+  assert.equal(menor.length, 1)
+  assert.match(menor[0], /17 anos/)
+  assert.deepEqual(problemasDasMedidas({ multi, idade: 30 }), [])
+  // idade desconhecida (cadastro incompleto) só avisa no formulário - não bloqueia
+  assert.deepEqual(problemasDasMedidas({ multi, idade: null }), [])
 })

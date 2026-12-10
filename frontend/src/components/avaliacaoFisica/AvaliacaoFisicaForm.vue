@@ -16,13 +16,17 @@ import {
   POSTURAL_SECOES,
   POSTURAL_SECOES_LADO,
   LADOS,
-  calcularIdade
+  calcularIdade,
+  numeroDigitado,
+  pollockPadraoAplica,
+  problemasDasMedidas
 } from '../../utils/avaliacaoFisica.js'
 import {
   DOBRAS_POR_PROTOCOLO,
   calcularPercentualGordura,
   descreverFaltando,
-  ehProtocoloCalculado
+  ehProtocoloCalculado,
+  IDADE_MINIMA
 } from '../../utils/protocolosGordura.js'
 import { classificar, contextoDoAluno } from '../../utils/referenciasAvaliacaoFisica.js'
 import SeloReferencia from './SeloReferencia.vue'
@@ -85,6 +89,15 @@ watch(
   { immediate: true }
 )
 
+// Valor positivo digitado (aceita vírgula) ou null - ver numeroDigitado.
+function num(v) {
+  const n = numeroDigitado(v)
+  return n > 0 ? n : null
+}
+
+const idadeAluno = computed(() => calcularIdade(alunoDados.value?.data_nascimento, data.value))
+const menorParaPollock = computed(() => !pollockPadraoAplica(idadeAluno.value))
+
 function rotuloMetrica(codigo) {
   return props.metricas.find((m) => m.codigo === codigo)?.rotulo || codigo
 }
@@ -92,11 +105,11 @@ function rotuloMetrica(codigo) {
 // % de gordura por protocolo, ao vivo (o backend refaz a conta ao salvar).
 function calculoDaLinha(linha) {
   const dobras = {}
-  for (const [codigo, v] of Object.entries(valores)) if (codigo.startsWith('dobra_')) dobras[codigo] = v
+  for (const [codigo, v] of Object.entries(valores)) if (codigo.startsWith('dobra_')) dobras[codigo] = num(v)
   return calcularPercentualGordura(linha.metodo, {
     dobras,
     sexo: alunoDados.value?.sexo || null,
-    idade: calcularIdade(alunoDados.value?.data_nascimento, data.value)
+    idade: idadeAluno.value
   })
 }
 function faltandoDaLinha(linha) {
@@ -107,8 +120,7 @@ function valorPercentualDaLinha(linha) {
     const r = calculoDaLinha(linha)
     return r.percentual ? Number(r.percentual.toFixed(1)) : null
   }
-  const v = Number(linha.valor)
-  return v > 0 ? v : null
+  return num(linha.valor)
 }
 // Enquanto houver um protocolo calculado (Pollock 7) na avaliação, as dobras
 // dele são obrigatórias - sem elas a % não sai. Quem não mediu dobras remove o
@@ -121,11 +133,12 @@ const dobrasObrigatorias = computed(() => {
   return set
 })
 function dobraPendente(codigo) {
-  return dobrasObrigatorias.value.has(codigo) && !(Number(valores[codigo]) > 0)
+  return dobrasObrigatorias.value.has(codigo) && !num(valores[codigo])
 }
 const dobrasPendentes = computed(() => [...dobrasObrigatorias.value].filter(dobraPendente))
 
 function aoTrocarMetodo(codigo, linha) {
+  linha.padrao = false
   linha.calcular = codigo === 'percentual_gordura' && ehProtocoloCalculado(linha.metodo)
   if (linha.calcular) linha.valor = ''
 }
@@ -156,29 +169,27 @@ const ROTULO_CONFIANCA = { alta: 'alta', media: 'média', baixa: 'baixa' }
 const contextoReferencia = computed(() => {
   const nums = {}
   for (const [codigo, v] of Object.entries(valores)) {
-    const n = Number(v)
-    if (v !== '' && Number.isFinite(n) && n > 0) nums[codigo] = n
+    const n = num(v)
+    if (n) nums[codigo] = n
   }
   return contextoDoAluno(alunoDados.value, data.value, nums)
 })
 function classificacaoAoVivo(codigo, valor) {
-  if (valor === '' || valor == null) return null
-  return classificar(codigo, valor, contextoReferencia.value)
+  const n = num(valor)
+  if (n == null) return null
+  return classificar(codigo, n, contextoReferencia.value)
 }
 
 // --- derivadas ao vivo (só exibição; o backend recalcula na gravação, ver
 // backend/src/services/avaliacao-fisica/metricas-derivadas.js) ---
 const previewDerivadas = computed(() => {
-  const num = (c) => {
-    const v = Number(valores[c])
-    return Number.isFinite(v) && v > 0 ? v : null
-  }
+  const medida = (c) => num(valores[c])
   const out = {}
-  const peso = num('peso')
-  const altura = num('altura')
+  const peso = medida('peso')
+  const altura = medida('altura')
   if (peso && altura) out.imc = (peso / (altura / 100) ** 2).toFixed(1)
-  const cintura = num('perimetro_cintura')
-  const quadril = num('perimetro_quadril')
+  const cintura = medida('perimetro_cintura')
+  const quadril = medida('perimetro_quadril')
   if (cintura && quadril) out.rcq = (cintura / quadril).toFixed(2)
   // massa gorda/magra (2 compartimentos) a partir da % de gordura acompanhada
   const linhasGordura = multi.percentual_gordura.filter((r) => valorPercentualDaLinha(r))
@@ -317,16 +328,30 @@ function hidratar() {
 
 // docs/adr/0024 - sem nenhuma % de gordura, o Pollock 7 (calculado) já vem
 // como padrão: é o protocolo do histórico do BodyMove. O personal troca ou
-// remove se usar outro método.
+// remove se usar outro método. Abaixo de 17 anos o Pollock não vale - nada de
+// padrão (o card explica e o personal escolhe outro protocolo).
 function adicionarPollockPadrao() {
-  if (multi.percentual_gordura.length) return
-  multi.percentual_gordura.push({ metodo: 'pollock_7', valor: '', principal: true, calcular: true })
+  if (multi.percentual_gordura.length || menorParaPollock.value) return
+  multi.percentual_gordura.push({ metodo: 'pollock_7', valor: '', principal: true, calcular: true, padrao: true })
 }
 
 // Síncrono no setup - o template lê `postural[regiao][...]` já no primeiro
 // render, então a estrutura precisa existir antes de montar.
 hidratar()
 watch([() => props.avaliacao, () => props.rascunhoInicial], hidratar)
+
+// O aluno pode chegar depois da hidratação (o form o busca sozinho na revisão)
+// e a data da avaliação muda a idade: o padrão acompanha.
+watch(menorParaPollock, (menor) => {
+  if (menor) {
+    multi.percentual_gordura = multi.percentual_gordura.filter((r) => !r.padrao)
+    if (multi.percentual_gordura.length && !multi.percentual_gordura.some((r) => r.principal)) {
+      multi.percentual_gordura[0].principal = true
+    }
+  } else {
+    adicionarPollockPadrao()
+  }
+})
 
 function metodosDisponiveis(codigo, jaUsados) {
   return METODOS_POR_METRICA[codigo].filter((m) => !jaUsados.includes(m))
@@ -335,11 +360,13 @@ function adicionarMetodo(codigo) {
   const usados = multi[codigo].map((r) => r.metodo)
   const disp = metodosDisponiveis(codigo, usados)
   if (!disp.length) return
+  // menor de 17: não sugerir o Pollock 7 (não vale para a idade)
+  const metodo = (codigo === 'percentual_gordura' && menorParaPollock.value && disp.find((m) => !ehProtocoloCalculado(m))) || disp[0]
   multi[codigo].push({
-    metodo: disp[0],
+    metodo,
     valor: '',
     principal: multi[codigo].length === 0,
-    calcular: codigo === 'percentual_gordura' && ehProtocoloCalculado(disp[0])
+    calcular: codigo === 'percentual_gordura' && ehProtocoloCalculado(metodo)
   })
 }
 function removerMetodo(codigo, i) {
@@ -354,18 +381,18 @@ function marcarPrincipal(codigo, i) {
 function montarPayload() {
   const medidas = []
   for (const [codigo, val] of Object.entries(valores)) {
-    const n = Number(val)
-    if (val !== '' && Number.isFinite(n) && n > 0) medidas.push({ metrica_codigo: codigo, valor: n })
+    const n = num(val)
+    if (n) medidas.push({ metrica_codigo: codigo, valor: n })
   }
   for (const codigo of Object.keys(METODOS_POR_METRICA)) {
-    const linhas = multi[codigo].filter((r) => r.calcular || (r.valor !== '' && Number(r.valor) > 0))
+    const linhas = multi[codigo].filter((r) => r.calcular || num(r.valor))
     if (linhas.length && !linhas.some((r) => r.principal)) linhas[0].principal = true
     for (const r of linhas) {
       if (r.calcular) {
         // docs/adr/0024 - o backend calcula (e ignora se faltar dado)
         medidas.push({ metrica_codigo: codigo, metodo: r.metodo, calcular: true, principal: Boolean(r.principal) })
       } else {
-        medidas.push({ metrica_codigo: codigo, metodo: r.metodo, valor: Number(r.valor), principal: Boolean(r.principal) })
+        medidas.push({ metrica_codigo: codigo, metodo: r.metodo, valor: num(r.valor), principal: Boolean(r.principal) })
       }
     }
   }
@@ -424,6 +451,16 @@ async function salvar() {
       `Faltam dobras do Pollock 7: ${dobrasPendentes.value.map(rotuloMetrica).join(', ')}. Se não mediu dobras, remova o protocolo.`,
       'warning'
     )
+    return
+  }
+  const problemas = problemasDasMedidas({
+    valores,
+    multi,
+    idade: idadeAluno.value,
+    rotuloMetrica
+  })
+  if (problemas.length) {
+    showToast(problemas.join(' '), 'warning')
     return
   }
   const payload = montarPayload()
@@ -493,7 +530,7 @@ async function salvar() {
               >ⓘ</button>
             </template>
           </label>
-          <input v-model="valores[m.codigo]" type="number" step="any" min="0" inputmode="decimal" />
+          <input v-model="valores[m.codigo]" type="text" inputmode="decimal" autocomplete="off" />
           <div v-if="classificacaoAoVivo(m.codigo, valores[m.codigo])" class="af-ref-campo">
             <SeloReferencia :classificacao="classificacaoAoVivo(m.codigo, valores[m.codigo])" :casas="m.casas_decimais ?? 1" />
             <span v-if="classificacaoAoVivo(m.codigo, valores[m.codigo]).semReferencia" class="af-unidade">
@@ -518,6 +555,10 @@ async function salvar() {
           O Pollock 7 dobras é calculado pelo sistema a partir das dobras, do sexo e da idade do aluno.
         </template>
       </p>
+      <div v-if="codigo === 'percentual_gordura' && menorParaPollock" class="af-aviso-calculo">
+        <strong>Aluno com {{ idadeAluno }} anos: o Pollock 7 só vale a partir de {{ IDADE_MINIMA }}.</strong>
+        <span>Escolha outro protocolo em "+ Adicionar protocolo" e digite a % de gordura.</span>
+      </div>
       <div v-for="(linha, i) in multi[codigo]" :key="i" class="af-metodo-bloco">
         <div class="af-metodo-linha">
           <label class="af-principal">
@@ -530,7 +571,7 @@ async function salvar() {
           <span v-if="linha.calcular" class="af-calculado" :class="{ pendente: !valorPercentualDaLinha(linha) }">
             {{ valorPercentualDaLinha(linha) ? `${valorPercentualDaLinha(linha)} % · calculado` : 'aguardando dados' }}
           </span>
-          <input v-else v-model="linha.valor" type="number" step="any" min="0" inputmode="decimal" placeholder="valor" />
+          <input v-else v-model="linha.valor" type="text" inputmode="decimal" autocomplete="off" placeholder="valor" />
           <SeloReferencia
             v-if="codigo === 'percentual_gordura'"
             :classificacao="classificacaoAoVivo(codigo, valorPercentualDaLinha(linha))"

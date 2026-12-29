@@ -58,6 +58,13 @@
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 
+/* Faixa do HML no desktop (App.vue, docs/adr/0032). Fora do HML vale 0. */
+:root { --altura-faixa-hml: 0px; }
+@media screen and (min-width: 761px) {
+  .ambiente-hml { --altura-faixa-hml: 30px; }
+  .ambiente-hml body { padding-top: var(--altura-faixa-hml); }
+}
+
 * { box-sizing: border-box; }
 html, body, #app { margin: 0; padding: 0; height: 100%; }
 body {

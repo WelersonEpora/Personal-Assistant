@@ -7,7 +7,7 @@
 html, body { height: 100%; }
 /* Topbar escura de ponta a ponta (marca + usuário) e, abaixo, sidebar +
    conteúdo - a topbar e a sidebar formam um "L" escuro em volta do conteúdo. */
-.app-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+.app-shell { display: flex; flex-direction: column; height: calc(100vh - var(--altura-faixa-hml)); overflow: hidden; }
 .app-corpo { flex: 1; display: flex; min-height: 0; position: relative; }
 
 /* ---------------------------------------------------------------- sidebar */

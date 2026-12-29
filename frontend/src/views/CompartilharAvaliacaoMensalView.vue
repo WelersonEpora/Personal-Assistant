@@ -472,12 +472,12 @@ function voltar() {
 
 <style scoped>
 .compart {
-  min-height: 100vh;
+  min-height: calc(100vh - var(--altura-faixa-hml));
   background: var(--color-surface-alt, #f4f4f5);
 }
 .barra-topo {
   position: sticky;
-  top: 0;
+  top: var(--altura-faixa-hml);
   z-index: 10;
   display: flex;
   align-items: center;
@@ -502,7 +502,7 @@ function voltar() {
 }
 .preparacao {
   position: sticky;
-  top: 68px;
+  top: calc(68px + var(--altura-faixa-hml));
   background: var(--color-surface, #fff);
   border: 1px solid var(--color-border, #e4e4e7);
   border-radius: var(--radius-md, 10px);

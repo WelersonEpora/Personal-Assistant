@@ -59,7 +59,7 @@ async function entrar() {
 <style scoped>
 .login-screen {
   min-height: 100vh;
-  min-height: 100dvh;
+  min-height: calc(100dvh - var(--altura-faixa-hml));
   display: flex;
   align-items: center;
   justify-content: center;

@@ -47,6 +47,12 @@ module.exports = {
     jobAtivo: process.env.RADAR_JOB_ATIVO !== "false",
     model: process.env.RADAR_MODEL || "gemini-pro-latest"
   },
+  // docs/adr/0015: ACOMPANHAMENTO_MENSAL_JOB_ATIVO=false desliga só o lote
+  // automático (usado no HML, docs/adr/0032, para não gastar Gemini); a geração
+  // manual pela tela continua.
+  acompanhamentoMensal: {
+    jobAtivo: process.env.ACOMPANHAMENTO_MENSAL_JOB_ATIVO !== "false"
+  },
   // docs/adr/0010-armazenamento-arquivos-audio.md - caminho relativo a
   // backend/ em dev; em producao e o ponto de montagem do volume Docker.
   audioStorageDir: process.env.AUDIO_STORAGE_DIR || "storage/audio",

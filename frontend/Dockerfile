@@ -6,6 +6,13 @@ COPY package*.json ./
 RUN npm ci
 
 COPY . .
+
+# docs/adr/0032: "hml" na imagem de homologação (tarja na tela e outro nome no
+# PWA instalado). Vazio = produção. É de build, e não de runtime, porque o
+# manifest é gerado no build e a tarja precisa aparecer também offline.
+ARG VITE_APP_ENV=
+ENV VITE_APP_ENV=$VITE_APP_ENV
+
 RUN npm run build
 
 FROM nginx:alpine

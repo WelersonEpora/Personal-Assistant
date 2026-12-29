@@ -7,6 +7,7 @@
 // idempotente - só gera o que ainda falta.
 const avaliacaoMensalService = require("../services/avaliacao-mensal.service");
 const avaliacaoMensalRepository = require("../repositories/avaliacaoMensal.repository");
+const env = require("../config/env");
 const logger = require("../shared/logger");
 
 // A cada 6h. Como gerarAvaliacoesDoMes é idempotente, rodar de novo no mesmo
@@ -76,6 +77,10 @@ let timer = null;
 
 function iniciarAgendador() {
   if (timer) return;
+  if (!env.acompanhamentoMensal.jobAtivo) {
+    logger.info("[gerador-avaliacao-mensal] agendador desativado (ACOMPANHAMENTO_MENSAL_JOB_ATIVO=false)");
+    return;
+  }
   rodarCicloDoMesAnterior();
   timer = setInterval(rodarCicloDoMesAnterior, INTERVALO_CHECAGEM_MS);
   if (timer.unref) timer.unref();

@@ -2,11 +2,26 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
 
+// docs/adr/0032: imagem de homologação - outro nome e outra cor, para o app
+// instalado no celular nunca ser confundido com o de produção.
+const ehHml = process.env.VITE_APP_ENV === 'hml'
+const nomeApp = ehHml ? 'HML Personal Assistant' : 'Personal Assistant'
+const corTema = ehHml ? '#d97706' : '#4f46e5'
+
 // Backend roda em outra porta em dev (npm run dev, fora do Docker) - mesmo
 // principio de mesma origem sem CORS já usado no AgroMind.
 export default defineConfig({
   plugins: [
     vue(),
+    {
+      name: 'identidade-hml',
+      transformIndexHtml: (html) =>
+        ehHml
+          ? html
+              .replace('<title>Personal Assistant</title>', `<title>${nomeApp}</title>`)
+              .replace('content="#4f46e5"', `content="${corTema}"`)
+          : html
+    },
     // docs/adr/0003-frontend-unico-pwa.md: só precache do app shell (JS/CSS/
     // HTML) - nunca das respostas de API. Os dados offline vivem no
     // IndexedDB (src/offline/db.js), não no cache do Service Worker.
@@ -22,14 +37,14 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024
       },
       manifest: {
-        name: 'Personal Assistant',
-        short_name: 'Personal Assistant',
+        name: nomeApp,
+        short_name: ehHml ? 'HML Personal' : nomeApp,
         description: 'Captura de treinos e avaliações para Personal Trainers.',
         start_url: '/captura',
         scope: '/',
         display: 'standalone',
         background_color: '#f4f5f9',
-        theme_color: '#4f46e5',
+        theme_color: corTema,
         icons: [
           // gerados de branding/icone-origem.png por branding/gerar-icones.js
           { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },

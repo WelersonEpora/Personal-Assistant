@@ -18,36 +18,46 @@ dependências de produção (`npm ci --omit=dev`). O frontend builda com Vite
 (`npm run build`) num estágio intermediário e serve os estáticos resultantes
 com nginx (build multi-stage, ver `frontend/Dockerfile`).
 
-## CI/CD (`.github/workflows/ci-cd.yml`)
+## Ambientes e CI/CD (`.github/workflows/ci-cd.yml`)
 
-Em todo push/PR para `main`: `test-backend` (Postgres de serviço, migrations,
-`npm test`) e `test-frontend` (`npm test` + `npm run build`). Em push direto
-para `main`, depois dos dois jobs de teste passarem, `build-and-push` builda
-e publica as imagens no GHCR:
+HML e produção ficam na servidor02 (docs/adr/0032 tem a tabela de pastas, bancos,
+portas e endereços). **A branch decide o destino:** `hml` → HML, `main` →
+produção. Todo push/PR roda os testes; push nas duas branches também publica as
+imagens arm64 no GHCR (`:hml` + `hml-sha-…`, `:latest` + `sha-…`) e roda
+`scripts/deploy.sh` por SSH.
 
-- `ghcr.io/welersonepora/personal-assistant-backend:latest` (+ tag do SHA)
-- `ghcr.io/welersonepora/personal-assistant-frontend:latest` (+ tag do SHA)
+Secrets do repositório: `SERVIDOR02_HOST`, `SERVIDOR02_USER` (ubuntu) e
+`SERVIDOR02_SSH_KEY`. A produção só faz deploy com a variável
+`DEPLOY_PRODUCAO_SERVIDOR02=true`, ligada na virada.
 
-Usa só `secrets.GITHUB_TOKEN` (automático, sem configuração) — nenhum
-segredo novo precisa ser cadastrado no repositório para essa parte.
+### Preparar um ambiente na servidor02
 
-**O que falta — deploy automático no servidor.** O workflow builda e publica
-as imagens, mas ainda **não** faz SSH num servidor e roda `scripts/deploy.sh`
-lá (diferente do `.github/workflows/deploy.yml` do AgroMind, que já tem essa
-etapa porque já existe uma VM real rodando). Falta, quando houver um
-servidor real:
+1. Banco: `cd /opt/apps/infra/postgres && ./scripts/criar-app.sh personal_assistant_hml`
+   (produção: `personal_assistant`). O script mostra a senha uma única vez e chama
+   o banco de `POSTGRES_DATABASE`; aqui a chave é `POSTGRES_DB`.
+2. Clonar o repositório na pasta do ambiente (HML: `git clone -b hml`).
+3. `.env` a partir do `.env.example`: `COMPOSE_PROJECT`, `*_IMAGE_TAG`,
+   `FRONTEND_PORT`, `POSTGRES_*`, `JWT_SECRET` e `GEMINI_API_KEY`. No HML, também
+   `RADAR_JOB_ATIVO=false` e `ACOMPANHAMENTO_MENSAL_JOB_ATIVO=false`.
+4. Endereço e certificado no Nginx Proxy Manager, apontando para `FRONTEND_PORT`.
 
-1. Provisionar o servidor (Docker + Docker Compose instalados, repositório
-   clonado, `.env` configurado).
-2. Cadastrar os secrets do repositório GitHub: host/usuário/chave SSH do
-   servidor.
-3. Adicionar ao final do job `build-and-push` um passo de deploy via SSH
-   (`appleboy/ssh-action`, mesmo padrão do AgroMind) que roda
-   `scripts/deploy.sh` no servidor.
+### Copiar os dados da produção
 
-Até lá, publicar em produção é manual: `docker tag` + `docker push` das
-imagens buildadas localmente, ou puxar as imagens já publicadas pelo CI
-(`docker compose ... pull`) direto no servidor.
+O `.tar` tem dados pessoais e de saúde: apagar depois de usar.
+
+```bash
+# exportar (só lê). Na servidor01, com PG_CONTAINER=personal-assistant-postgres-1
+bash scripts/exportar-dados.sh > dados.tar
+
+# importar na servidor02: o destino é o do .env do clone em que o script está.
+# HML: substitui tudo, pedindo confirmação. Produção: só com destino vazio.
+bash /opt/apps/personal-assistant-hml/app/scripts/importar-dados.sh dados.tar
+bash /opt/apps/personal-assistant-hml/app/scripts/deploy.sh
+```
+
+Na virada: parar frontend e backend da servidor01 **antes** de exportar, importar
+na produção nova **antes** do primeiro deploy dela, ligar
+`DEPLOY_PRODUCAO_SERVIDOR02` e só então fazer o merge na `main`.
 
 ## Subir em produção
 
@@ -90,11 +100,8 @@ genérico.
 
 ## Domínio e TLS
 
-Não incluído neste MVP. O jeito mais simples de colocar um domínio com
-HTTPS na frente do serviço `frontend` (porta `FRONTEND_PORT`, padrão 8081)
-é um reverse proxy própria (Nginx Proxy Manager, Caddy, Traefik) rodando à
-parte, apontando para essa porta — decisão de infraestrutura a ser tomada
-quando houver um domínio real para configurar.
+HTTPS pelo Nginx Proxy Manager da VM, um host por ambiente, apontando para a
+`FRONTEND_PORT` (publicada só em 127.0.0.1).
 
 ## Health checks
 
@@ -103,9 +110,8 @@ quando houver um domínio real para configurar.
   como `HEALTHCHECK` da imagem Docker (`backend/Dockerfile`).
 - Frontend: `HEALTHCHECK` da imagem Docker faz `wget --spider` em `/`
   (nginx respondendo com os estáticos da SPA).
-- Postgres: `healthcheck` do `docker/compose.prod.yml` via `pg_isready` —
-  o backend só inicia depois que o Postgres reporta saudável
-  (`depends_on: condition: service_healthy`).
+- Postgres: é o compartilhado da servidor02 (`servidor02-infra`), fora deste
+  compose.
 
 ## Logs
 

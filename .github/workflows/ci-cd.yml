@@ -1,8 +1,12 @@
 name: CI/CD
 
+# Duas branches, dois destinos (docs/adr/0032): main publica na produção, hml na
+# homologação - as duas na servidor02.
+run-name: ${{ github.event_name == 'pull_request' && 'Testes' || github.ref_name == 'hml' && 'Deploy HML' || 'Deploy produção' }} - ${{ github.event.head_commit.message || github.event.pull_request.title }}
+
 on:
   push:
-    branches: [main]
+    branches: [main, hml]
   pull_request:
     branches: [main]
 
@@ -99,12 +103,19 @@ jobs:
 
   # ----------------------------------------------- build & publish (GHCR)
   # Só builda/publica depois que os dois jobs de teste passam, e só em push
-  # direto para main (nunca em pull_request de fora) - evita publicar imagem
+  # direto para main ou hml (nunca em pull_request de fora) - evita publicar imagem
   # de código não validado ou vinda de um fork nao confiavel.
   build-and-push:
     needs: [test-backend, test-frontend]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'hml')
+    # Runner ARM nativo (gratuito em repositório público): a servidor02 é arm64.
+    runs-on: ubuntu-24.04-arm
+
+    # Uma publicação por vez em cada destino, sem cancelar a que está rodando
+    # (pode estar no meio de uma migration).
+    concurrency:
+      group: deploy-${{ github.ref_name }}
+      cancel-in-progress: false
 
     permissions:
       contents: read
@@ -130,19 +141,21 @@ jobs:
         with:
           images: ghcr.io/welersonepora/personal-assistant-backend
           tags: |
-            type=raw,value=latest
-            type=sha
+            type=raw,value=latest,enable=${{ github.ref_name == 'main' }}
+            type=raw,value=hml,enable=${{ github.ref_name == 'hml' }}
+            type=sha,prefix=${{ github.ref_name == 'hml' && 'hml-sha-' || 'sha-' }}
 
       - name: Build and push image (backend)
         uses: docker/build-push-action@v7
         with:
           context: ./backend
           file: ./backend/Dockerfile
+          platforms: linux/arm64
           push: true
           tags: ${{ steps.meta-backend.outputs.tags }}
           labels: ${{ steps.meta-backend.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
 
       - name: Extract Docker metadata (frontend)
         id: meta-frontend
@@ -150,33 +163,39 @@ jobs:
         with:
           images: ghcr.io/welersonepora/personal-assistant-frontend
           tags: |
-            type=raw,value=latest
-            type=sha
+            type=raw,value=latest,enable=${{ github.ref_name == 'main' }}
+            type=raw,value=hml,enable=${{ github.ref_name == 'hml' }}
+            type=sha,prefix=${{ github.ref_name == 'hml' && 'hml-sha-' || 'sha-' }}
 
       - name: Build and push image (frontend)
         uses: docker/build-push-action@v7
         with:
           context: ./frontend
           file: ./frontend/Dockerfile
+          platforms: linux/arm64
           push: true
           tags: ${{ steps.meta-frontend.outputs.tags }}
           labels: ${{ steps.meta-frontend.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          build-args: |
+            VITE_APP_ENV=${{ github.ref_name == 'hml' && 'hml' || '' }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
 
-      # Mesma VM Oracle do AgroMind (deploy solicitado assim), stack Docker
-      # totalmente separada (projeto "personal-assistant", ver docs/adr/0001).
-      # Login no GHCR não é feito aqui de propósito: o usuário "deploy" já
-      # tem uma sessão docker login persistida no host (usada pelo próprio
-      # deploy do AgroMind, que a renova a cada execução) - reaproveitada em
-      # vez de duplicar GHCR_USERNAME/GHCR_PAT como secrets também aqui.
-      - name: Deploy on Oracle VM
+      # servidor02: entra como ubuntu e roda o deploy como deploy. Secrets com nome
+      # próprio (SERVIDOR02_*) - os ORACLE_* antigos apontam para a servidor01.
+      # A produção só publica com a variável de repositório
+      # DEPLOY_PRODUCAO_SERVIDOR02=true (Settings > Variables), ligada na virada:
+      # um merge antes da hora publica as imagens, mas não sobe app sem os dados.
+      # Login no GHCR não é feito aqui: o usuário "deploy" já tem a sessão
+      # persistida na VM, renovada pelos deploys dos outros apps.
+      - name: Deploy na servidor02
+        if: github.ref_name == 'hml' || vars.DEPLOY_PRODUCAO_SERVIDOR02 == 'true'
         uses: appleboy/ssh-action@v1.2.0
         with:
-          host: ${{ secrets.ORACLE_HOST }}
-          username: ${{ secrets.ORACLE_USER }}
-          key: ${{ secrets.ORACLE_SSH_KEY }}
+          host: ${{ secrets.SERVIDOR02_HOST }}
+          username: ${{ secrets.SERVIDOR02_USER }}
+          key: ${{ secrets.SERVIDOR02_SSH_KEY }}
           script_stop: true
           command_timeout: 15m
           script: |
-            sudo -iu deploy bash -lc 'cd /opt/apps/personal-assistant/app && git pull --ff-only && chmod +x scripts/deploy.sh && bash scripts/deploy.sh'
+            sudo -iu deploy bash -lc 'cd ${{ github.ref_name == 'hml' && '/opt/apps/personal-assistant-hml/app' || '/opt/apps/personal-assistant/app' }} && git pull --ff-only && bash scripts/deploy.sh'

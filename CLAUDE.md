@@ -110,7 +110,8 @@ personal-assistant/
   docs/adr/                 decisões arquiteturais (ver índice abaixo)
   docs/deploy.md             publicação, health checks, backup
   prototype/                protótipo de UX original — referência, não é o app
-  scripts/deploy.sh          pull + up -d + migrations no servidor de produção
+  scripts/deploy.sh          pull + up -d + migrations (HML e produção; o .env decide)
+  scripts/{exportar,importar}-dados.sh  cópia da produção para o HML / virada (ADR-0032)
   backend/
     src/
       config/                env.js, database.js
@@ -144,7 +145,7 @@ personal-assistant/
     Dockerfile  nginx.conf  .dockerignore
   docker/
     compose.dev.yml          Postgres + pgAdmin (backend/frontend rodam localmente)
-    compose.prod.yml         Postgres + backend + frontend containerizados
+    compose.prod.yml         backend + frontend (HML e produção, Postgres compartilhado)
 ```
 
 Backend em camadas (controller → service → repository → model), Sequelize +
@@ -235,13 +236,12 @@ cd frontend && npm run build   # Vite — gera frontend/dist
 
 ## CI/CD
 
-`.github/workflows/ci-cd.yml`: testa backend e frontend em todo push/PR
-para `main` (Postgres de serviço para os testes de integração do backend);
-em push direto para `main`, depois dos testes passarem, builda e publica as
-imagens no GHCR (`ghcr.io/welersonepora/personal-assistant-{backend,frontend}`).
-**Ainda não faz deploy automático num servidor** — falta um servidor real
-configurado (host/SSH nos secrets do repositório) para adicionar esse
-último passo. Detalhes: `docs/deploy.md`.
+`.github/workflows/ci-cd.yml`: testa backend e frontend em todo push/PR. **A
+branch decide o destino (docs/adr/0032):** push na `hml` publica no HML, push na
+`main` na produção; o caminho é `hml` → teste → merge na `main`. Imagens arm64 no
+GHCR e deploy por SSH na servidor02. **Antes da virada**, a produção segue na
+servidor01 e a `main` não pode receber a `hml` (trava:
+`DEPLOY_PRODUCAO_SERVIDOR02`). Detalhes: `docs/deploy.md`.
 
 ## Como publicar
 
@@ -460,6 +460,7 @@ valor real): `GEMINI_API_KEY`, `JWT_SECRET`, `POSTGRES_PASSWORD`.
 | 0029 | Avaliação física no PDF do Acompanhamento Mensal |
 | 0030 | Identidade visual da equipe (logo no que chega ao aluno) |
 | 0031 | Referências de leitura das medidas da avaliação física |
+| 0032 | Homologação e produção na servidor02 |
 
 ## Estado atual
 
@@ -579,7 +580,7 @@ MVP completo e verificado de ponta a ponta:
   `/api/v1/equipe/{identidade,logo}` e `/ficha-publica/:token/logo`.
   Composição corporal numérica no resumo do PDF (adendo 2026-11-12 da
   ADR-0029: `montarResumoParaAluno` grava `composicao`).
-  403 testes automatizados (`node --test`, unitários +
+  404 testes automatizados (`node --test`, unitários +
   integração contra banco de teste dedicado).
 - **Frontend**: app Vue 3 + Vite + PWA único (`/captura` mobile-first
   offline, `/admin` gestão/validação), IndexedDB + fila de sincronização
@@ -728,7 +729,7 @@ MVP completo e verificado de ponta a ponta:
   `buscaExercicio.test.js`, `referenciasAvaliacaoFisica.test.js` e
   `retratoAvaliacaoFisica.test.js` puros).
 - **Docker**: `compose.dev.yml` (Postgres + pgAdmin) e `compose.prod.yml`
-  (Postgres + backend + frontend) validados; Dockerfiles com healthcheck
+  (backend + frontend, com o Postgres compartilhado da servidor02) validados; Dockerfiles com healthcheck
   em ambos os serviços da aplicação.
 - **Verificação end-to-end real**: fluxo completo exercitado contra
   Postgres real (Docker) e os dois servidores de desenvolvimento rodando —

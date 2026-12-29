@@ -28,7 +28,7 @@ imagens arm64 no GHCR (`:hml` + `hml-sha-…`, `:latest` + `sha-…`) e roda
 
 Secrets do repositório: `SERVIDOR02_HOST`, `SERVIDOR02_USER` (ubuntu) e
 `SERVIDOR02_SSH_KEY`. A produção só faz deploy com a variável
-`DEPLOY_PRODUCAO_SERVIDOR02=true`, ligada na virada.
+`DEPLOY_PRODUCAO_SERVIDOR02=true` (ligada desde a virada, 2026-12-29).
 
 ### Preparar um ambiente na servidor02
 
@@ -122,52 +122,17 @@ suficientes para o volume deste MVP — sem stack de agregação de logs
 
 ## Backup
 
-Dois ativos persistentes distintos em produção — cada um com sua própria
-estratégia:
+Tudo pelo cron do usuário `deploy` na servidor02, com cópia no bucket privado
+`backups-servidor02` (objetos apagados após 35 dias).
 
-### Banco de dados (Postgres)
-
-```bash
-docker exec <container_postgres> pg_dump -U personal_assistant personal_assistant | gzip > backup-$(date +%Y%m%d-%H%M).sql.gz
-```
-
-Restaurar:
-
-```bash
-gunzip -c backup-AAAAMMDD-HHMM.sql.gz | docker exec -i <container_postgres> psql -U personal_assistant personal_assistant
-```
-
-Rodar isso via `cron` do servidor, apontando para um diretório fora do
-volume Docker (ou copiado para armazenamento externo depois) — suficiente
-para o volume de dados deste MVP; sem WAL archiving/point-in-time-recovery
-por ora.
-
-### Arquivos de áudio (volume `audio_data`)
-
-```bash
-docker run --rm -v personal-assistant_audio_data:/data -v $(pwd):/backup alpine \
-  tar czf /backup/audio-backup-$(date +%Y%m%d-%H%M).tar.gz -C /data .
-```
-
-Mesma lógica simples: `tar` do volume nomeado, agendado via `cron`, copiado
-para fora do servidor periodicamente. Ver `docs/adr/0010-armazenamento-arquivos-audio.md`
-para a decisão de manter os áudios em disco local (não object storage) neste
-MVP — migrar para object storage no futuro elimina a necessidade deste
-backup manual.
-
-### Fotos de aluno (volume `foto_data`)
-
-Mesmo critério do volume `audio_data` acima (troque `audio_data` por
-`foto_data` e `/app/storage/audio` por `/app/storage/fotos` no comando de
-backup) — arquivos pequenos, mesma lógica de `tar` + `cron`.
-
-### Imagens de exercício (volume `exercicio_imagem_data`)
-
-Mesmo critério dos dois volumes acima (troque `audio_data` por
-`exercicio_imagem_data` e `/app/storage/audio` por `/app/storage/exercicios`)
-— inclui tanto as imagens dos exercícios próprios de cada equipe quanto,
-depois do primeiro deploy, as do catálogo global (populadas pelo seeder,
-ver `docs/adr/0013-catalogo-exercicios-ficha-treino.md`).
+- **Bancos** (10:00 UTC): `backup.sh` do repositório `servidor02-infra`, um dump por
+  database (produção e HML) em `/opt/backups/postgres`. A restauração está no README
+  de lá.
+- **Arquivos da produção** (10:45 UTC): `scripts/backup-arquivos.sh`, um `.tar.gz` com
+  `audio_data`, `foto_data` e `exercicio_imagem_data` em
+  `/opt/backups/personal-assistant-files` (7 diários, 4 semanais). O bucket recebe os
+  arquivos soltos. Restauração no cabeçalho do script; log em `backup.log`. Os
+  arquivos do HML não têm backup: vêm da produção.
 
 ## Variáveis de ambiente
 

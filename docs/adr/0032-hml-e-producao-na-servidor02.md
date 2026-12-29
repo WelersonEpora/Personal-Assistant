@@ -1,10 +1,10 @@
 # ADR-0032: Homologação e produção na servidor02
 
-**Status:** Aceita (2026-12-29). Produção ainda na servidor01 até a virada.
+**Status:** Aceita e implantada (2026-12-29).
 
 ## Contexto
 
-A produção roda na servidor01 (x86, 1 GB de RAM, já em swap), junto com AgroMind
+A produção rodava na servidor01 (x86, 1 GB de RAM, já em swap), junto com AgroMind
 e Portal-WesLab, e cada push na `main` vai direto para ela. Microfone, PWA e modo
 offline só se testam de verdade com HTTPS e um celular, e não há onde fazer isso
 antes de publicar. A servidor02 (arm64, 12 GB) já hospeda o MineRecycle com HML e
@@ -37,8 +37,8 @@ produção, um PostgreSQL compartilhado e backup diário dos bancos.
    próprios. É definido no build (`VITE_APP_ENV`), para valer também offline.
 6. **Jobs automáticos desligados no HML** (`RADAR_JOB_ATIVO` e
    `ACOMPANHAMENTO_MENSAL_JOB_ATIVO` em `false`), com chave própria do Gemini.
-7. **Trava da virada:** a `main` só faz deploy na servidor02 com a variável de
-   repositório `DEPLOY_PRODUCAO_SERVIDOR02=true`.
+7. **Trava da produção:** a `main` só faz deploy com a variável de repositório
+   `DEPLOY_PRODUCAO_SERVIDOR02=true` (ligada na virada; `false` suspende).
 
 ## Alternativas consideradas
 
@@ -54,4 +54,5 @@ produção, um PostgreSQL compartilhado e backup diário dos bancos.
 - Links de ficha copiados da produção também abrem no endereço do HML.
 - As imagens novas não rodam mais na servidor01 (amd64). Para voltar para lá,
   valem os containers antigos, parados e intactos.
-- O backup diário cobre os bancos, não os arquivos (áudios, fotos, imagens).
+- O backup do `servidor02-infra` cobre os bancos (inclusive o do HML, com dados
+  reais); os arquivos da produção têm o próprio (`scripts/backup-arquivos.sh`).

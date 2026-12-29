@@ -112,6 +112,7 @@ personal-assistant/
   prototype/                protótipo de UX original — referência, não é o app
   scripts/deploy.sh          pull + up -d + migrations (HML e produção; o .env decide)
   scripts/{exportar,importar}-dados.sh  cópia da produção para o HML / virada (ADR-0032)
+  scripts/backup-arquivos.sh backup diário de áudios, fotos e imagens (cron da servidor02)
   backend/
     src/
       config/                env.js, database.js
@@ -239,9 +240,9 @@ cd frontend && npm run build   # Vite — gera frontend/dist
 `.github/workflows/ci-cd.yml`: testa backend e frontend em todo push/PR. **A
 branch decide o destino (docs/adr/0032):** push na `hml` publica no HML, push na
 `main` na produção; o caminho é `hml` → teste → merge na `main`. Imagens arm64 no
-GHCR e deploy por SSH na servidor02. **Antes da virada**, a produção segue na
-servidor01 e a `main` não pode receber a `hml` (trava:
-`DEPLOY_PRODUCAO_SERVIDOR02`). Detalhes: `docs/deploy.md`.
+GHCR e deploy por SSH na servidor02. A produção virou para a
+servidor02 em 2026-12-29; na servidor01 o app antigo está parado, como reserva -
+**nunca religar** (seriam duas produções). Detalhes: `docs/deploy.md`.
 
 ## Como publicar
 
